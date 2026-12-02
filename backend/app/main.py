@@ -5,10 +5,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+
 from app.api.routes import router as api_router
+from app.bot.handlers import router as bot_router
+from app.core.config import settings
 from app.core.database import engine, Base, get_db
 from app.models import db_models  # noqa: F401 — реєструє моделі перед створенням таблиць
-from app.bot import bot, dp  # <-- заміни на свій реальний шлях до bot і dp
+
+bot = Bot(
+    token=settings.BOT_TOKEN,
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+)
+dp = Dispatcher()
+dp.include_router(bot_router)
 
 
 @asynccontextmanager
@@ -17,7 +29,7 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # 2. Запускаємо Telegram-бота у фоні (handle_signals=False, щоб не конфліктувати з uvicorn)
+    # 2. Запускаємо Telegram-бота у фоні
     await bot.delete_webhook(drop_pending_updates=True)
     polling_task = asyncio.create_task(
         dp.start_polling(bot, handle_signals=False)
@@ -25,7 +37,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # 3. Коректна зупинка бота при перезапуску/зупинці сервера
+    # 3. Коректна зупинка бота при перезапуску сервера
     polling_task.cancel()
     try:
         await polling_task

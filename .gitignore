@@ -1,0 +1,17 @@
+.env
+venv/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.idea/
+
+# Python
+venv/
+backend/venv/
+**/__pycache__/
+*.pyc
+
+# Секрети
+.env
+**/.env

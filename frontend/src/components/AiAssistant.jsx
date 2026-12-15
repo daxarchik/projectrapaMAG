@@ -69,6 +69,7 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
 
   const mediaRecorderRef = useRef(null);
   const chunksRef = useRef([]);
+  const recordStartRef = useRef(0);
   const audioRef = useRef(null);
   const chatEndRef = useRef(null);
 
@@ -87,6 +88,7 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       chunksRef.current = [];
+      recordStartRef.current = Date.now();
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
@@ -94,8 +96,30 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        if (blob.size < 500) {
+        const durationMs = Date.now() - recordStartRef.current;
+
+        if (durationMs < 1000) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: "ai",
+              text: "Запис занадто короткий 🎤 Затисни іконку та говори хоча б 1–2 секунди.",
+            },
+          ]);
+          setStatus("idle");
+          return;
+        }
+
+        const mimeType = recorder.mimeType || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        if (blob.size < 1000) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: "ai",
+              text: "Запис занадто короткий 🎤 Спробуй сказати речення ще раз.",
+            },
+          ]);
           setStatus("idle");
           return;
         }
@@ -133,18 +157,24 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
       const data = await res.json();
       const ev = data.evaluation;
 
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", text: `🎤 ${ev.transcript || "(голосове повідомлення)"}` },
-        {
+      setMessages((prev) => {
+        const next = [...prev];
+        if (ev.transcript) {
+          next.push({ role: "user", text: `🎤 ${ev.transcript}` });
+        }
+        next.push({
           role: "ai",
           text: ev.ai_reply_en,
-          tip: ev.errors?.length ? ev.errors[0] : null,
-          xp: data.xp_earned,
-        },
-      ]);
+          feedback_uk: ev.feedback_uk || null,
+          mistakes: ev.mistakes || [],
+          xp: data.xp_earned || 0,
+        });
+        return next;
+      });
 
-      onActivityComplete?.();
+      if (data.xp_earned > 0) {
+        onActivityComplete?.();
+      }
 
       if (data.audio_base64) {
         const audio = new Audio(`data:audio/mp3;base64,${data.audio_base64}`);
@@ -190,8 +220,9 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
         {
           role: "ai",
           text: ev.ai_reply_en,
-          tip: ev.errors?.length ? ev.errors[0] : null,
-          xp: data.xp_earned,
+          feedback_uk: ev.feedback_uk || null,
+          mistakes: ev.mistakes || [],
+          xp: data.xp_earned || 0,
         },
       ]);
       onActivityComplete?.();
@@ -263,12 +294,29 @@ export default function AiAssistant({ apiUrl, tgUser, topic, onActivityComplete 
                 }`}
               >
                 <p>{m.text}</p>
-                {m.tip && (
-                  <p className="mt-1.5 pt-1.5 border-t border-slate-300 text-xs text-rose-700 font-semibold">
-                    💡 {m.tip}
+
+                {m.feedback_uk && (
+                  <p className="mt-2 pt-1.5 border-t border-slate-300 text-xs text-slate-700">
+                    💡 {m.feedback_uk}
                   </p>
                 )}
-                {m.xp && (
+
+                {m.mistakes && m.mistakes.length > 0 && (
+                  <div className="mt-2 bg-amber-50 border border-amber-200 rounded-xl p-2 text-xs text-slate-800 space-y-1">
+                    <div className="font-bold text-amber-900">✏️ Робота над помилками:</div>
+                    {m.mistakes.map((item, mIdx) => (
+                      <div key={mIdx}>
+                        • <span className="line-through text-rose-600">{item.original}</span> →{" "}
+                        <span className="font-bold text-emerald-700">{item.correction}</span>
+                        {item.explanation_uk && (
+                          <div className="text-slate-600 italic pl-2">{item.explanation_uk}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {m.xp > 0 && (
                   <span className="block text-[10px] font-bold text-emerald-700 mt-1">+{m.xp} XP</span>
                 )}
               </div>

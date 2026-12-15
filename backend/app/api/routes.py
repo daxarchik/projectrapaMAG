@@ -18,6 +18,7 @@ from app.data.levels import LEVELS, get_level_by_id
 
 router = APIRouter(prefix="/api")
 
+
 class TextChatRequest(BaseModel):
     telegram_id: int
     first_name: str = "Learner"
@@ -254,9 +255,39 @@ async def chat_voice(
 ):
     audio_bytes = await audio.read()
     mime_type = audio.content_type or "audio/webm"
-
     user = await get_or_create_user(db, telegram_id, first_name)
+
+    # 1. Захист від занадто короткого або порожнього аудіофайлу ще до виклику Gemini
+    if len(audio_bytes) < 2000:
+        return {
+            "evaluation": {
+                "transcript": "",
+                "ai_reply_en": "Запис занадто короткий 🎤 Затисни іконку та говори хоча б 1–2 секунди.",
+                "feedback_uk": "",
+                "mistakes": [],
+            },
+            "audio_base64": "",
+            "xp_earned": 0,
+            "total_xp": user.xp,
+            "new_cefr_level": user.cefr_level,
+        }
+
     ai_res = await evaluate_voice_message(audio_bytes, mime_type, user.cefr_level, topic)
+
+    # 2. Якщо Gemini не почув реального мовлення — не нараховуємо XP і не змінюємо Elo
+    if not ai_res.transcript or len(ai_res.transcript.strip()) < 2:
+        return {
+            "evaluation": {
+                "transcript": "",
+                "ai_reply_en": "Я не почув слів 🎤 Спробуй сказати речення ще раз трохи голосніше.",
+                "feedback_uk": "",
+                "mistakes": [],
+            },
+            "audio_base64": "",
+            "xp_earned": 0,
+            "total_xp": user.xp,
+            "new_cefr_level": user.cefr_level,
+        }
 
     count_q = await db.execute(select(func.count(Interaction.id)).where(Interaction.user_id == user.id))
     n_inter = count_q.scalar() or 0

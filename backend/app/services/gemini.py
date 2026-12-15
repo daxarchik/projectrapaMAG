@@ -69,6 +69,7 @@ async def evaluate_voice_message(
     prompt = (
         SYSTEM_PROMPT_TUTOR.format(cefr_level=cefr_level, topic=topic)
         + "\nListen to the learner's audio message, transcribe it accurately into 'transcript', evaluate grammar, vocabulary and fluency, and reply naturally."
+        + "\nIMPORTANT: If the audio is silent, too short, or contains only background noise with no intelligible speech, return an empty string \"\" for 'transcript' and an empty list [] for 'mistakes'. Do NOT hallucinate or invent what the learner said."
     )
     audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
     response = await client.aio.models.generate_content(
